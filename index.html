@@ -2336,7 +2336,6 @@ function formatError_(err) {
 
         container.innerHTML =
           kpiHtml +
-          buildChecklistCompletionCard(filteredBandaraRows) +
           buildCapBarChartCard(filteredBandaraRows) +
           buildRegionalSummaryCards(ds.regionalRows) +
           rekapGridHtml +
@@ -2389,13 +2388,6 @@ function formatError_(err) {
         // Tombol ekspor Excel
         document.getElementById('btnExportExcelTable').onclick = function () { exportSummaryToExcel(filteredBandaraRows); };
         document.getElementById('btnExportAllTablesExcel').onclick = function () { exportAllSummaryTablesToExcel(filteredBandaraRows, detail); };
-        document.getElementById('btnExportIncompleteExcel').onclick = function () {
-          const belum = filteredBandaraRows.filter(function (b) { return !b.isComplete; });
-          exportSheetsToExcel('Bandara_Belum_Selesai_Checklist_Nataru_2026_2027.xlsx', [
-            { name: 'Belum_Selesai', rows: mapBandaraRowsForExcel(belum) },
-            { name: 'Semua_Bandara', rows: mapBandaraRowsForExcel(filteredBandaraRows) }
-          ]);
-        };
         document.getElementById('btnExportAreaExcel').onclick = function () {
           exportSheetsToExcel('Rekapitulasi_Kepatuhan_Per_Area_Nataru_2026_2027.xlsx', [
             { name: 'Kepatuhan_Per_Area', rows: mapAreaRowsForExcel(detail.areaRows) }
