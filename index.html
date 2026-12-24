@@ -158,6 +158,31 @@
       width: 4px;
       background: var(--kpi-bar, #0284c7);
     }
+    /* Pembedaan warna kartu regional: selesai vs belum selesai */
+    .reg-card-complete {
+      background-color: #ecfdf5 !important;
+      border-color: #34d399 !important;
+    }
+    .reg-card-partial {
+      background-color: #fffbeb !important;
+      border-color: #fbbf24 !important;
+    }
+    .reg-card-unfilled {
+      background-color: #fff1f2 !important;
+      border-color: #fda4af !important;
+    }
+    body.theme-dark .reg-card-complete {
+      background-color: rgba(16, 185, 129, 0.14) !important;
+      border-color: #059669 !important;
+    }
+    body.theme-dark .reg-card-partial {
+      background-color: rgba(245, 158, 11, 0.14) !important;
+      border-color: #d97706 !important;
+    }
+    body.theme-dark .reg-card-unfilled {
+      background-color: rgba(244, 63, 94, 0.14) !important;
+      border-color: #e11d48 !important;
+    }
     .animate-spin { animation: spin 1s linear infinite; }
     @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   </style>
@@ -1138,6 +1163,7 @@ function formatError_(err) {
         activeTab: 'summary',
         activeAirport: 'KJT',
         filterRegion: 'ALL',
+        filterAirport: 'ALL',
         filterSearch: '',
         summaryTableMode: 'bandara',
         theme: 'injourney',
@@ -1619,15 +1645,33 @@ function formatError_(err) {
         const regionalRows = regOrder.map(function (reg) {
           const subset = bandaraRows.filter(function (b) { return b.region === reg; });
           let assessed = 0, applicable = 0, naCount = 0, totalItems = 0, scoreSum = 0, totalCap = 0, open = 0, inProgress = 0, closed = 0, overdue = 0;
+          let completeCount = 0;
+          const incompleteAirports = [];
           subset.forEach(function (b) {
             assessed += b.assessed; applicable += b.applicable; naCount += b.naCount; totalItems += b.totalItems;
             scoreSum += (b.okCount + b.partialCount * 0.5);
             totalCap += b.totalCap; open += b.open; inProgress += b.inProgress; closed += b.closed; overdue += b.overdue;
+            if (b.isComplete) {
+              completeCount++;
+            } else {
+              incompleteAirports.push({
+                code: b.code,
+                assessed: b.assessed,
+                totalItems: b.totalItems,
+                isUnfilled: b.isUnfilled
+              });
+            }
           });
+          const allComplete = subset.length > 0 && completeCount === subset.length;
+          const noneStarted = subset.length > 0 && subset.every(function (b) { return b.isUnfilled; });
           return {
             regionKey: reg,
             region: 'Regional ' + reg,
             airportCount: subset.length,
+            completeCount: completeCount,
+            incompleteAirports: incompleteAirports,
+            allComplete: allComplete,
+            noneStarted: noneStarted,
             assessed: assessed,
             applicable: applicable,
             naCount: naCount,
@@ -2032,34 +2076,70 @@ function formatError_(err) {
       function buildRegionalSummaryCards(regionalRows) {
         const cards = regionalRows.map(function (r) {
           const active = state.filterRegion === r.regionKey;
+          const cardStateClass = r.allComplete
+            ? 'reg-card-complete'
+            : (r.noneStarted ? 'reg-card-unfilled' : 'reg-card-partial');
+          const statusBadgeClass = r.allComplete
+            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+            : (r.noneStarted ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300');
+          const statusBadgeText = r.allComplete
+            ? 'Selesai (' + r.completeCount + '/' + r.airportCount + ')'
+            : 'Belum (' + r.incompleteAirports.length + '/' + r.airportCount + ')';
+          const barColorClass = r.allComplete ? 'bg-emerald-500' : (r.noneStarted ? 'bg-rose-500' : 'bg-amber-500');
+          const pctColorClass = r.allComplete ? 'text-emerald-700' : (r.noneStarted ? 'text-rose-700' : 'text-amber-700');
+
+          const incompleteInfoHtml = r.allComplete
+            ? '<div class="mt-2 pt-2 border-t border-emerald-200/80 text-[10px] font-bold text-emerald-700">&#10003; Seluruh bandara telah menyelesaikan 41/41 item checklist.</div>'
+            : (
+                '<div class="mt-2 pt-2 border-t ' + (r.noneStarted ? 'border-rose-200/80' : 'border-amber-200/80') + '">' +
+                  '<div class="text-[10px] font-bold ' + (r.noneStarted ? 'text-rose-700' : 'text-amber-800') + ' mb-1">Belum lengkap (' + r.incompleteAirports.length + ' bandara):</div>' +
+                  '<div class="flex flex-wrap gap-1">' +
+                    r.incompleteAirports.map(function (ap) {
+                      const pillCls = ap.isUnfilled
+                        ? 'bg-rose-100/90 text-rose-800 border-rose-200'
+                        : 'bg-amber-100/90 text-amber-900 border-amber-200';
+                      return '<span title="' + escapeHtml(ap.code + ': ' + ap.assessed + '/' + ap.totalItems + ' item') + '" class="px-1.5 py-0.5 rounded border text-[9.5px] font-bold tabular-nums ' + pillCls + '">' + escapeHtml(ap.code) + ' <span class="font-normal opacity-80">' + ap.assessed + '/' + ap.totalItems + '</span></span>';
+                    }).join('') +
+                  '</div>' +
+                '</div>'
+              );
+
           return (
-            '<button type="button" data-reg-card="' + r.regionKey + '" class="reg-card-btn text-left surface-subtle rounded-xl border p-3.5 transition cursor-pointer hover:shadow-sm ' + (active ? 'ring-2 ring-sky-500 border-sky-400' : '') + '">' +
-              '<div class="flex items-center justify-between gap-1">' +
-                '<span class="text-xs font-extrabold text-main">' + escapeHtml(r.region) + '</span>' +
-                '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">' + r.airportCount + ' Bdr</span>' +
+            '<button type="button" data-reg-card="' + r.regionKey + '" class="reg-card-btn text-left rounded-xl border p-3.5 transition cursor-pointer hover:shadow-sm flex flex-col justify-between ' + cardStateClass + (active ? ' ring-2 ring-sky-500' : '') + '">' +
+              '<div>' +
+                '<div class="flex items-center justify-between gap-1">' +
+                  '<span class="text-xs font-extrabold text-main">' + escapeHtml(r.region) + '</span>' +
+                  '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold whitespace-nowrap ' + statusBadgeClass + '">' + statusBadgeText + '</span>' +
+                '</div>' +
+                '<div class="flex items-baseline justify-between mt-2">' +
+                  '<span class="text-xl font-extrabold tabular-nums ' + pctColorClass + '">' + r.compliance + '%</span>' +
+                  '<span class="text-[10px] font-semibold text-mut">CAP ' + r.capPct + '%</span>' +
+                '</div>' +
+                '<div class="text-[10px] text-mut mt-1">Bdr: <strong>' + r.airportCount + '</strong> &bull; CAP: <strong>' + r.totalCap + '</strong> &bull; Closed: <strong class="text-emerald-600">' + r.closed + '</strong> &bull; N/A: ' + r.naCount + '</div>' +
+                '<div class="w-full h-1.5 rounded-full bg-slate-200/80 mt-2 overflow-hidden">' +
+                  '<div class="h-full rounded-full ' + barColorClass + '" style="width:' + r.compliance + '%"></div>' +
+                '</div>' +
               '</div>' +
-              '<div class="flex items-baseline justify-between mt-2">' +
-                '<span class="text-xl font-extrabold text-sky-700 tabular-nums">' + r.compliance + '%</span>' +
-                '<span class="text-[10px] font-semibold text-mut">CAP ' + r.capPct + '%</span>' +
-              '</div>' +
-              '<div class="text-[10px] text-mut mt-1">CAP: <strong>' + r.totalCap + '</strong> &bull; Closed: <strong class="text-emerald-600">' + r.closed + '</strong> &bull; N/A: ' + r.naCount + '</div>' +
-              '<div class="w-full h-1.5 rounded-full bg-slate-200 mt-2 overflow-hidden">' +
-                '<div class="h-full bg-sky-600 rounded-full" style="width:' + r.compliance + '%"></div>' +
-              '</div>' +
+              incompleteInfoHtml +
             '</button>'
           );
         }).join('');
 
         return (
           '<div class="surface-card rounded-2xl border p-4 sm:p-5 shadow-sm">' +
-            '<div class="flex items-center justify-between gap-2 mb-3">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">' +
               '<div>' +
                 '<h3 class="text-sm sm:text-base font-extrabold text-main">Ringkasan per Regional (I–VI)</h3>' +
                 '<p class="text-[11px] text-mut">Klik kartu regional untuk memfilter tampilan dashboard (klik lagi untuk mereset)</p>' +
               '</div>' +
-              '<span class="text-xs font-semibold text-mut">' + (state.filterRegion === 'ALL' ? 'Semua Regional' : 'Filter: Regional ' + state.filterRegion) + '</span>' +
+              '<div class="flex flex-wrap items-center gap-2.5 text-[10.5px] font-semibold">' +
+                '<span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block"></span>Selesai Semua</span>' +
+                '<span class="inline-flex items-center gap-1 text-amber-700"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></span>Sebagian Selesai</span>' +
+                '<span class="inline-flex items-center gap-1 text-rose-700"><span class="w-2.5 h-2.5 rounded-sm bg-rose-400 inline-block"></span>Belum Mengisi</span>' +
+                '<span class="text-mut border-l pl-2" style="border-color:var(--border-color);">' + (state.filterRegion === 'ALL' ? 'Semua Regional' : 'Filter: Regional ' + state.filterRegion) + '</span>' +
+              '</div>' +
             '</div>' +
-            '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">' + cards + '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">' + cards + '</div>' +
           '</div>'
         );
       }
@@ -2072,6 +2152,7 @@ function formatError_(err) {
         const q = (state.filterSearch || '').toLowerCase().trim();
         const filteredBandaraRows = ds.bandaraRows.filter(function (b) {
           if (state.filterRegion !== 'ALL' && b.region !== state.filterRegion) return false;
+          if (state.filterAirport !== 'ALL' && b.code !== state.filterAirport) return false;
           if (q && (b.code.toLowerCase().indexOf(q) === -1 && b.icao.toLowerCase().indexOf(q) === -1 && b.name.toLowerCase().indexOf(q) === -1 && b.province.toLowerCase().indexOf(q) === -1)) return false;
           return true;
         });
@@ -2266,7 +2347,9 @@ function formatError_(err) {
           btn.onclick = function () {
             const r = btn.getAttribute('data-reg-card');
             state.filterRegion = (state.filterRegion === r) ? 'ALL' : r;
+            state.filterAirport = 'ALL';
             document.getElementById('filterRegion').value = state.filterRegion;
+            populateAirportDropdown();
             renderAll();
           };
         });
@@ -2280,7 +2363,8 @@ function formatError_(err) {
           btn.onclick = function () {
             const code = btn.getAttribute('data-open-chk');
             state.activeAirport = code;
-            document.getElementById('filterAirport').value = code;
+            state.filterAirport = code;
+            populateAirportDropdown();
             switchTab('checklist');
           };
         });
@@ -2482,6 +2566,7 @@ function formatError_(err) {
         const rows = state.capList.filter(function (c) {
           const ap = getAirport(c.airport);
           if (state.filterRegion !== 'ALL' && ap.region !== state.filterRegion) return false;
+          if (state.filterAirport !== 'ALL' && c.airport !== state.filterAirport) return false;
           if (q && (c.airport + ' ' + c.kodeKegiatan + ' ' + c.uraianTemuan + ' ' + c.unitPic + ' ' + c.areaLokasi).toLowerCase().indexOf(q) === -1) return false;
           return true;
         });
@@ -2723,12 +2808,18 @@ function formatError_(err) {
       function populateAirportDropdown() {
         const sel = document.getElementById('filterAirport');
         const list = AIRPORTS_34.filter(function (a) { return state.filterRegion === 'ALL' || a.region === state.filterRegion; });
-        sel.innerHTML = list.map(function (a) {
+        const allOption = '<option value="ALL">Semua Bandara (' + list.length + ' Bandara)</option>';
+        sel.innerHTML = allOption + list.map(function (a) {
           return '<option value="' + a.code + '">' + a.code + ' — ' + escapeHtml(a.name) + '</option>';
         }).join('');
+        if (state.filterAirport !== 'ALL' && !list.some(function (a) { return a.code === state.filterAirport; })) {
+          state.filterAirport = 'ALL';
+        }
         if (!list.some(function (a) { return a.code === state.activeAirport; }) && list.length) {
           state.activeAirport = list[0].code;
         }
+        sel.value = state.filterAirport;
+      }
         sel.value = state.activeAirport;
       }
 
@@ -2767,11 +2858,16 @@ function formatError_(err) {
         document.getElementById('themeSelect').onchange = function (e) { applyTheme(e.target.value); };
         document.getElementById('filterRegion').onchange = function (e) {
           state.filterRegion = e.target.value;
+          state.filterAirport = 'ALL';
           populateAirportDropdown();
           renderAll();
         };
         document.getElementById('filterAirport').onchange = function (e) {
-          state.activeAirport = e.target.value;
+          const val = e.target.value;
+          state.filterAirport = val;
+          if (val !== 'ALL') {
+            state.activeAirport = val;
+          }
           saveState();
           renderAll();
         };
@@ -2781,6 +2877,7 @@ function formatError_(err) {
         };
         document.getElementById('btnResetFilter').onclick = function () {
           state.filterRegion = 'ALL';
+          state.filterAirport = 'ALL';
           state.filterSearch = '';
           document.getElementById('filterRegion').value = 'ALL';
           document.getElementById('filterSearch').value = '';
